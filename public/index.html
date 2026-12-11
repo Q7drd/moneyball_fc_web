@@ -31,7 +31,16 @@
       inset: 0;
       transform: rotateY(180deg);
     }
-    input[type="range"] { accent-color: #eab308; }
+        input[type="range"] { accent-color: #eab308; }
+    .pitch-bg {
+      background: repeating-linear-gradient(
+        to bottom,
+        #1e5631 0px,
+        #1e5631 44px,
+        #236339 44px,
+        #236339 88px
+      );
+    }
   </style>
 </head>
 <body class="antialiased selection:bg-emerald-500 selection:text-white">
@@ -263,9 +272,26 @@
       </div>
 
       <div class="rounded-2xl bg-white/5 border border-white/10 p-4 space-y-3">
-        <div class="font-bold text-sm text-emerald-300">Tüm Kadrolar (Alınan Oyuncular)</div>
+        <div class="flex items-center justify-between">
+          <div class="font-bold text-sm text-emerald-300">Tüm Kadrolar (Saha Dizilişi)</div>
+          <div class="flex gap-1 bg-black/30 p-0.5 rounded-lg border border-white/10">
+            <button id="btn-view-pitch" class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-amber-400 text-slate-950">Saha</button>
+            <button id="btn-view-list" class="px-2.5 py-1 rounded-md text-[11px] font-bold text-slate-300">Liste</button>
+          </div>
+        </div>
         <div id="season-manager-tabs" class="flex flex-wrap gap-1.5"></div>
-        <div id="season-squad-list" class="space-y-1.5 max-h-64 overflow-y-auto pr-1"></div>
+        <div id="season-pitch-view" class="relative pitch-bg rounded-xl border-2 border-white/50 overflow-hidden py-4 px-2 space-y-5 shadow-inner">
+          <!-- Pitch markings -->
+          <div class="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-44 h-16 border-b-2 border-x-2 border-white/40"></div>
+          <div class="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-20 h-6 border-b-2 border-x-2 border-white/40"></div>
+          <div class="pointer-events-none absolute top-1/2 left-0 right-0 border-t-2 border-white/35"></div>
+          <div class="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 rounded-full border-2 border-white/35"></div>
+          <div class="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 w-44 h-16 border-t-2 border-x-2 border-white/40"></div>
+          <div class="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 w-20 h-6 border-t-2 border-x-2 border-white/40"></div>
+          <!-- Lines: GK, DEF, MID, FWD -->
+          <div id="pitch-rows" class="relative z-10 space-y-5"></div>
+        </div>
+        <div id="season-squad-list" class="hidden space-y-1.5 max-h-72 overflow-y-auto pr-1"></div>
       </div>
 
       <div class="rounded-2xl bg-white/5 border border-white/10 p-4">
@@ -612,7 +638,53 @@
       document.getElementById('live-squad-list').innerHTML = renderSquadRows(m);
     }
 
+    let seasonViewMode = 'pitch';
+    let seasonSelectedIdx = 0;
+
+    function posLaneOrder(pos) {
+      const order = {
+        LB: 0, LWB: 0, LM: 0, LW: 0,
+        CB: 1, CDM: 1, CM: 1, CAM: 1, ST: 1, CF: 1,
+        RB: 2, RWB: 2, RM: 2, RW: 2
+      };
+      return order[pos] ?? 1;
+    }
+
+    function shortPlayerName(name) {
+      const parts = String(name || '').trim().split(/\s+/);
+      if (parts.length <= 1) return name;
+      if (parts[0].length <= 2) return parts.join(' ');
+      return `${parts[0][0]}. ${parts.slice(1).join(' ')}`;
+    }
+
+    function renderPitchFormation(m) {
+      const gks = m.squad.filter(s => s.group === 'GK');
+      const defs = m.squad.filter(s => s.group === 'DEF').sort((a, b) => posLaneOrder(a.pos) - posLaneOrder(b.pos));
+      const mids = m.squad.filter(s => s.group === 'MID').sort((a, b) => posLaneOrder(a.pos) - posLaneOrder(b.pos));
+      const fwds = m.squad.filter(s => s.group === 'FWD').sort((a, b) => posLaneOrder(a.pos) - posLaneOrder(b.pos));
+
+      const rows = [gks, defs, mids, fwds];
+      document.getElementById('pitch-rows').innerHTML = rows.map(line => `
+        <div class="flex items-start justify-around gap-1 px-1">
+          ${line.map(s => {
+            const badgeBg = s.rating >= 85 ? 'bg-amber-400 text-slate-950' : (s.rating >= 75 ? 'bg-emerald-400 text-slate-950' : 'bg-slate-200 text-slate-950');
+            return `
+              <div class="flex flex-col items-center text-center min-w-0 flex-1 max-w-[110px]">
+                <div class="w-8 h-8 rounded-full ${badgeBg} border-2 border-white font-black text-xs flex items-center justify-center shadow-md mb-1">
+                  ${s.rating}
+                </div>
+                <div class="w-full px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-400/50 text-[10px] sm:text-[11px] font-bold text-white truncate shadow">
+                  <span class="text-amber-300">${s.pos}</span> ${shortPlayerName(s.name)}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `).join('');
+    }
+
     function renderSeasonSquadTabs(idx) {
+      seasonSelectedIdx = idx;
       const tabs = document.getElementById('season-manager-tabs');
       tabs.innerHTML = currentManagers.map((mgr, i) => `
         <button data-idx="${i}" class="s-tab px-3 py-1 rounded-lg text-xs font-bold ${
@@ -622,8 +694,25 @@
       tabs.querySelectorAll('.s-tab').forEach(b => {
         b.addEventListener('click', () => renderSeasonSquadTabs(Number(b.dataset.idx)));
       });
+      renderPitchFormation(currentManagers[idx]);
       document.getElementById('season-squad-list').innerHTML = renderSquadRows(currentManagers[idx]);
     }
+
+    document.getElementById('btn-view-pitch').addEventListener('click', () => {
+      seasonViewMode = 'pitch';
+      document.getElementById('season-pitch-view').classList.remove('hidden');
+      document.getElementById('season-squad-list').classList.add('hidden');
+      document.getElementById('btn-view-pitch').className = 'px-2.5 py-1 rounded-md text-[11px] font-bold bg-amber-400 text-slate-950';
+      document.getElementById('btn-view-list').className = 'px-2.5 py-1 rounded-md text-[11px] font-bold text-slate-300';
+    });
+
+    document.getElementById('btn-view-list').addEventListener('click', () => {
+      seasonViewMode = 'list';
+      document.getElementById('season-pitch-view').classList.add('hidden');
+      document.getElementById('season-squad-list').classList.remove('hidden');
+      document.getElementById('btn-view-list').className = 'px-2.5 py-1 rounded-md text-[11px] font-bold bg-amber-400 text-slate-950';
+      document.getElementById('btn-view-pitch').className = 'px-2.5 py-1 rounded-md text-[11px] font-bold text-slate-300';
+    });
   </script>
 </body>
 </html>
