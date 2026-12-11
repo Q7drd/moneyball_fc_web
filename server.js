@@ -17,6 +17,39 @@ const playersPath = path.join(__dirname, 'data', 'players.json');
 const ALL_PLAYERS = JSON.parse(fs.readFileSync(playersPath, 'utf-8'));
 console.log(`Loaded ${ALL_PLAYERS.length} FC 27 players.`);
 
+const SUPER_LIG_CLUBS = new Set([
+  'Alanyaspor', 'Başakşehir', 'Beşiktaş', 'Eyüpspor', 'Fenerbahçe',
+  'Galatasaray', 'Gaziantep', 'Gençlerbirliği', 'Göztepe', 'Kasımpaşa',
+  'Kocaelispor', 'Konyaspor', 'Samsunspor', 'Trabzonspor', 'Çaykur Rizespor',
+  'Fatih Karagümrük', 'Antalyaspor', 'Kayserispor', 'Sivasspor', 'Bodrum FK'
+]);
+
+const PREMIER_LEAGUE_CLUBS = new Set([
+  'Arsenal', 'Aston Villa', 'AFC Bournemouth', 'Brentford', 'Brighton',
+  'Burnley', 'Chelsea', 'Crystal Palace', 'Everton', 'Fulham',
+  'Leeds United', 'Leicester City', 'Liverpool', 'Luton Town', 'Manchester City',
+  'Man Utd', 'Newcastle Utd', "Nott'm Forest", 'Southampton', 'Spurs',
+  'Sunderland', 'West Ham', 'Wolves', 'Sheffield Utd'
+]);
+
+const LEAGUE_LABELS = {
+  all: 'Tüm Dünya (10.762 Oyuncu)',
+  superlig: 'Trendyol Süper Lig',
+  premier: 'Premier League',
+  elite: 'Elit Yıldızlar (80+ OVR)',
+  elite85: '85+ Süperstarlar (388 Oyuncu)',
+  icon: 'Sadece ICON Efsaneler (135 Oyuncu)'
+};
+
+function getPlayersForLeague(leagueMode) {
+  if (leagueMode === 'superlig') return ALL_PLAYERS.filter(p => SUPER_LIG_CLUBS.has(p.club));
+  if (leagueMode === 'premier') return ALL_PLAYERS.filter(p => PREMIER_LEAGUE_CLUBS.has(p.club));
+  if (leagueMode === 'elite') return ALL_PLAYERS.filter(p => p.rating >= 80);
+  if (leagueMode === 'elite85') return ALL_PLAYERS.filter(p => p.rating >= 85);
+  if (leagueMode === 'icon') return ALL_PLAYERS.filter(p => p.club === 'ICON');
+  return ALL_PLAYERS;
+}
+
 const REQUIRED_SLOTS = { GK: 1, DEF: 4, MID: 3, FWD: 3 };
 const rooms = new Map();
 
@@ -46,18 +79,31 @@ function shuffle(arr) {
   return a;
 }
 
-function buildBalancedPool() {
+function buildBalancedPool(leagueMode = 'all') {
+  const source = getPlayersForLeague(leagueMode);
   const targets = { GK: 6, DEF: 16, MID: 13, FWD: 13 };
   const out = [];
   for (const [grp, cnt] of Object.entries(targets)) {
-    const gp = ALL_PLAYERS.filter(p => p.group === grp);
-    const elite = shuffle(gp.filter(p => p.rating >= 82));
-    const mid = shuffle(gp.filter(p => p.rating >= 73 && p.rating < 82));
-    const gem = shuffle(gp.filter(p => p.rating < 73));
+    const gp = source.filter(p => p.group === grp).sort((a, b) => b.rating - a.rating);
+    if (gp.length <= cnt) {
+      out.push(...gp);
+      continue;
+    }
+    const cut1 = Math.max(1, Math.floor(gp.length * 0.30));
+    const cut2 = Math.max(cut1 + 1, Math.floor(gp.length * 0.75));
+    const elite = shuffle(gp.slice(0, cut1));
+    const mid = shuffle(gp.slice(cut1, cut2));
+    const gem = shuffle(gp.slice(cut2));
     const ne = Math.round(cnt * 0.25);
     const nm = Math.round(cnt * 0.45);
     const ng = cnt - ne - nm;
-    out.push(...elite.slice(0, ne), ...mid.slice(0, nm), ...gem.slice(0, ng));
+    const picked = [...elite.slice(0, ne), ...mid.slice(0, nm), ...gem.slice(0, ng)];
+    if (picked.length < cnt) {
+      const pickedIds = new Set(picked.map(p => p.id));
+      const extra = shuffle(gp.filter(p => !pickedIds.has(p.id))).slice(0, cnt - picked.length);
+      picked.push(...extra);
+    }
+    out.push(...picked);
   }
   return shuffle(out);
 }
@@ -143,6 +189,7 @@ function broadcastLobby(room) {
     hostId: room.hostId,
     startingBudget: room.startingBudget,
     fillWithAi: room.fillWithAi,
+    leagueLabel: LEAGUE_LABELS[room.leagueMode] || LEAGUE_LABELS.all,
     players: room.managers.filter(m => m.isHuman).map(m => ({
       id: m.id,
       name: m.name,
@@ -258,7 +305,9 @@ function finishSeason(room) {
   room.managers.forEach(m => {
     for (const [grp, req] of Object.entries(REQUIRED_SLOTS)) {
       while (countInGroup(m, grp) < req) {
-        const candidate = ALL_PLAYERS.find(p => p.group === grp && !usedIds.has(p.id) && p.rating <= 66)
+        const leagueSource = getPlayersForLeague(room.leagueMode);
+        const candidate = leagueSource.find(p => p.group === grp && !usedIds.has(p.id) && p.rating <= 68)
+          || leagueSource.find(p => p.group === grp && !usedIds.has(p.id))
           || ALL_PLAYERS.find(p => p.group === grp && !usedIds.has(p.id));
         if (!candidate) break;
         usedIds.add(candidate.id);
@@ -322,7 +371,7 @@ function playMatch(home, away, matches) {
 }
 
 io.on('connection', socket => {
-  socket.on('create_room', ({ playerName, startingBudget, fillWithAi }) => {
+  socket.on('create_room', ({ playerName, startingBudget, fillWithAi, leagueMode }) => {
     const name = (playerName || 'Oyuncu 1').trim().slice(0, 18) || 'Oyuncu 1';
     const budget = [80, 100, 120].includes(Number(startingBudget)) ? Number(startingBudget) : 100;
     const code = generateRoomCode();
@@ -332,6 +381,7 @@ io.on('connection', socket => {
       hostId: socket.id,
       startingBudget: budget,
       fillWithAi: Boolean(fillWithAi),
+      leagueMode: LEAGUE_LABELS[leagueMode] ? leagueMode : 'all',
       status: 'lobby',
       managers: [{
         id: socket.id,
@@ -423,7 +473,7 @@ io.on('connection', socket => {
     }
 
     room.status = 'playing';
-    room.pool = buildBalancedPool();
+    room.pool = buildBalancedPool(room.leagueMode);
     room.currentIndex = 0;
     startRound(room);
   });
