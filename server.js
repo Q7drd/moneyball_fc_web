@@ -300,6 +300,81 @@ function resolveRound(room) {
   });
 }
 
+function pickWeighted(items, weightFn) {
+  if (!items.length) return null;
+  const weights = items.map(item => Math.max(1, weightFn(item)));
+  const total = weights.reduce((a, b) => a + b, 0);
+  let r = Math.random() * total;
+  for (let i = 0; i < items.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return items[i];
+  }
+  return items[items.length - 1];
+}
+
+function generateGoalEvents(manager, count, side, goalStats, assistStats) {
+  const outfield = manager.squad.filter(s => s.player.group !== 'GK');
+  const candidates = outfield.length ? outfield : manager.squad;
+  const events = [];
+
+  for (let i = 0; i < count; i++) {
+    const scorerEntry = pickWeighted(candidates, s => {
+      const p = s.player;
+      const fin = p.stats.finishing ?? p.stats.sho ?? 60;
+      const mult = p.group === 'FWD' ? 2.4 : (p.group === 'MID' ? 1.2 : 0.25);
+      return Math.pow(fin, 2) * mult;
+    });
+    if (!scorerEntry) continue;
+
+    let assistEntry = null;
+    const assistPool = candidates.filter(s => s.player.id !== scorerEntry.player.id);
+    if (assistPool.length && Math.random() < 0.85) {
+      assistEntry = pickWeighted(assistPool, s => {
+        const p = s.player;
+        const vis = p.stats.vision ?? p.stats.pas ?? 60;
+        const mult = p.group === 'MID' ? 1.9 : (p.group === 'FWD' ? 1.3 : 0.7);
+        return Math.pow(vis, 2) * mult;
+      });
+    }
+
+    const sId = `${manager.id}_${scorerEntry.player.id}`;
+    if (!goalStats.has(sId)) {
+      goalStats.set(sId, {
+        name: scorerEntry.player.name,
+        pos: scorerEntry.player.pos,
+        club: scorerEntry.player.club,
+        managerName: manager.name.split(' ')[0],
+        count: 0
+      });
+    }
+    goalStats.get(sId).count += 1;
+
+    if (assistEntry) {
+      const aId = `${manager.id}_${assistEntry.player.id}`;
+      if (!assistStats.has(aId)) {
+        assistStats.set(aId, {
+          name: assistEntry.player.name,
+          pos: assistEntry.player.pos,
+          club: assistEntry.player.club,
+          managerName: manager.name.split(' ')[0],
+          count: 0
+        });
+      }
+      assistStats.get(aId).count += 1;
+    }
+
+    events.push({
+      minute: Math.floor(Math.random() * 90) + 1,
+      side,
+      teamName: manager.name.split(' ')[0],
+      scorerName: scorerEntry.player.name,
+      scorerPos: scorerEntry.player.pos,
+      assistName: assistEntry ? assistEntry.player.name : null
+    });
+  }
+  return events;
+}
+
 function finishSeason(room) {
   const usedIds = new Set(room.managers.flatMap(m => m.squad.map(s => s.player.id)));
   room.managers.forEach(m => {
@@ -318,11 +393,13 @@ function finishSeason(room) {
 
   const standings = room.managers.map(m => ({ manager: m, p: 0, gf: 0, ga: 0 }));
   const matches = [];
+  const goalStats = new Map();
+  const assistStats = new Map();
 
   for (let i = 0; i < standings.length; i++) {
     for (let j = i + 1; j < standings.length; j++) {
-      playMatch(standings[i], standings[j], matches);
-      playMatch(standings[j], standings[i], matches);
+      playMatch(standings[i], standings[j], matches, goalStats, assistStats);
+      playMatch(standings[j], standings[i], matches, goalStats, assistStats);
     }
   }
 
@@ -334,6 +411,8 @@ function finishSeason(room) {
   });
 
   const roiSorted = [...standings].sort((a, b) => totalROI(b.manager) - totalROI(a.manager));
+  const topScorers = [...goalStats.values()].sort((a, b) => b.count - a.count).slice(0, 5);
+  const topAssists = [...assistStats.values()].sort((a, b) => b.count - a.count).slice(0, 5);
   room.status = 'finished';
 
   io.to(room.code).emit('season_finished', {
@@ -349,11 +428,13 @@ function finishSeason(room) {
       roi: totalROI(s.manager)
     })),
     matches,
+    topScorers,
+    topAssists,
     managers: publicManagersState(room)
   });
 }
 
-function playMatch(home, away, matches) {
+function playMatch(home, away, matches, goalStats, assistStats) {
   const diff = (avgRating(home.manager) - avgRating(away.manager)) / 6.0;
   const hg = Math.max(0, Math.min(5, Math.round(1.3 + diff + Math.random() * 1.4)));
   const ag = Math.max(0, Math.min(5, Math.round(1.2 - diff + Math.random() * 1.4)));
@@ -362,11 +443,18 @@ function playMatch(home, away, matches) {
   if (hg > ag) home.p += 3;
   else if (ag > hg) away.p += 3;
   else { home.p += 1; away.p += 1; }
+
+  const events = [
+    ...generateGoalEvents(home.manager, hg, 'home', goalStats, assistStats),
+    ...generateGoalEvents(away.manager, ag, 'away', goalStats, assistStats)
+  ].sort((a, b) => a.minute - b.minute);
+
   matches.push({
     h: home.manager.name.split(' ')[0],
     a: away.manager.name.split(' ')[0],
     hg,
-    ag
+    ag,
+    events
   });
 }
 

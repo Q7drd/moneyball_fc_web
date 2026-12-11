@@ -294,9 +294,24 @@
         <div id="season-squad-list" class="hidden space-y-1.5 max-h-72 overflow-y-auto pr-1"></div>
       </div>
 
+      <!-- Top Scorers & Assists -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="rounded-2xl bg-white/5 border border-white/10 p-4 space-y-2.5">
+          <div class="font-bold text-sm text-amber-300">⚽ Gol Kralı Yarışı</div>
+          <div id="top-scorers-list" class="space-y-1.5 text-xs"></div>
+        </div>
+        <div class="rounded-2xl bg-white/5 border border-white/10 p-4 space-y-2.5">
+          <div class="font-bold text-sm text-emerald-300">🎯 Asist Kralı Yarışı</div>
+          <div id="top-assists-list" class="space-y-1.5 text-xs"></div>
+        </div>
+      </div>
+
       <div class="rounded-2xl bg-white/5 border border-white/10 p-4">
-        <div class="font-bold text-sm mb-2.5">Maç Sonuçları</div>
-        <div id="matches-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"></div>
+        <div class="flex items-center justify-between mb-2.5">
+          <div class="font-bold text-sm">Maç Sonuçları</div>
+          <span class="text-[11px] text-slate-400">Gol/asist için maça dokun</span>
+        </div>
+        <div id="matches-list" class="space-y-2 text-xs"></div>
       </div>
 
       <button id="btn-home" class="w-full py-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-base">
@@ -576,13 +591,54 @@
         </tr>
       `).join('');
 
-      document.getElementById('matches-list').innerHTML = data.matches.map(m => `
-        <div class="px-3 py-2 rounded-lg bg-black/25 border border-white/5 flex justify-between">
-          <span class="truncate">${m.h}</span>
-          <span class="font-black text-amber-300 px-2">${m.hg} - ${m.ag}</span>
-          <span class="truncate text-right">${m.a}</span>
-        </div>
-      `).join('');
+      const renderLeaders = (list, emptyMsg, colorCls) => {
+        if (!list || !list.length) return `<p class="text-slate-400">${emptyMsg}</p>`;
+        return list.map((item, idx) => `
+          <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg ${idx === 0 ? 'bg-white/10 border border-white/15 font-bold' : 'bg-black/25'}">
+            <div class="min-w-0 truncate">
+              <span class="text-slate-400 mr-1">${idx + 1}.</span>
+              <span class="text-white">${item.name}</span>
+              <span class="text-[10px] text-slate-400 ml-1">(${item.managerName})</span>
+            </div>
+            <span class="font-black ${colorCls} ml-2 shrink-0">${item.count}</span>
+          </div>
+        `).join('');
+      };
+
+      document.getElementById('top-scorers-list').innerHTML = renderLeaders(data.topScorers, 'Henüz gol yok.', 'text-amber-300');
+      document.getElementById('top-assists-list').innerHTML = renderLeaders(data.topAssists, 'Henüz asist yok.', 'text-emerald-300');
+
+      document.getElementById('matches-list').innerHTML = data.matches.map((m, idx) => {
+        const eventsHtml = (m.events && m.events.length)
+          ? m.events.map(ev => `
+              <div class="flex items-center justify-between text-[11px] py-0.5 ${ev.side === 'home' ? 'text-emerald-200' : 'text-sky-200'}">
+                <span>⚽ <b>${ev.minute}'</b> ${ev.scorerName} <span class="text-slate-400">(${ev.teamName})</span></span>
+                <span class="text-slate-300">${ev.assistName ? 'Asist: ' + ev.assistName : 'Bireysel Gol'}</span>
+              </div>
+            `).join('')
+          : '<div class="text-[11px] text-slate-400">Gol sesi çıkmadı (0-0).</div>';
+
+        return `
+          <div class="rounded-xl bg-black/25 border border-white/10 overflow-hidden">
+            <button data-match-idx="${idx}" class="match-toggle-btn w-full px-3 py-2.5 flex items-center justify-between hover:bg-white/5 transition">
+              <span class="truncate font-semibold text-left flex-1">${m.h}</span>
+              <span class="font-black text-amber-300 px-3">${m.hg} - ${m.ag}</span>
+              <span class="truncate font-semibold text-right flex-1">${m.a}</span>
+              <span class="text-slate-400 ml-2 text-[10px]">▼</span>
+            </button>
+            <div id="match-ev-${idx}" class="hidden px-3 pb-2.5 pt-1 border-t border-white/10 bg-black/20 space-y-0.5">
+              ${eventsHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.querySelectorAll('.match-toggle-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = btn.dataset.matchIdx;
+          document.getElementById(`match-ev-${idx}`).classList.toggle('hidden');
+        });
+      });
 
       renderSeasonSquadTabs(0);
       showScreen('screen-season');
