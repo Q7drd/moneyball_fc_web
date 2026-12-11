@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Moneyball FC — Online Kör Açık Artırma</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #0f2922 0%, #071310 100%);
+      color: #f8fafc;
+      min-height: 100vh;
+    }
+    .perspective-1200 { perspective: 1200px; }
+    .flip-inner {
+      position: relative;
+      width: 100%;
+      transition: transform 0.6s cubic-bezier(0.4, 0.2, 0.2, 1);
+      transform-style: preserve-3d;
+    }
+    .flip-inner.is-flipped { transform: rotateY(180deg); }
+    .flip-face {
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+    .flip-back {
+      position: absolute;
+      inset: 0;
+      transform: rotateY(180deg);
+    }
+    input[type="range"] { accent-color: #eab308; }
+  </style>
+</head>
+<body class="antialiased selection:bg-emerald-500 selection:text-white">
+  <div class="max-w-2xl mx-auto px-4 py-5">
+    <header class="flex items-center justify-between mb-5">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-lg">⚽</div>
+        <div>
+          <h1 class="text-base font-extrabold tracking-tight text-white leading-none">Moneyball FC Online</h1>
+          <p class="text-[11px] text-emerald-300/80 font-medium">FC 27 • 10.762 Oyuncu</p>
+        </div>
+      </div>
+      <span id="hdr-room-badge" class="hidden px-3 py-1 rounded-lg bg-white/10 border border-white/15 text-xs font-extrabold text-amber-300">
+        Oda: ------
+      </span>
+    </header>
+
+    <!-- Toast Error -->
+    <div id="toast-err" class="hidden mb-4 rounded-xl bg-rose-500/20 border border-rose-400/40 px-4 py-2.5 text-xs font-bold text-rose-200"></div>
+
+    <!-- SCREEN 1: HOME / LOBBY JOIN -->
+    <section id="screen-home" class="space-y-5">
+      <div class="rounded-2xl bg-gradient-to-br from-emerald-900/60 to-slate-900/90 border border-emerald-500/30 p-6 shadow-2xl space-y-5">
+        <div>
+          <h2 class="text-2xl sm:text-3xl font-black text-white leading-tight mb-2">Kendi Telefonundan Bağlan,<br/>Kör Açık Artırmada Yarış.</h2>
+          <p class="text-xs sm:text-sm text-slate-300">Oda kurup 6 haneli kodu arkadaşlarına at; herkes kendi telefonundan gizli teklif versin.</p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold uppercase text-emerald-300 mb-1.5">Menajer Adın</label>
+          <input id="inp-name" type="text" maxlength="18" placeholder="Örn: Ahmet" class="w-full px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/15 text-sm font-semibold text-white focus:outline-none focus:border-amber-400" />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <!-- Create Room -->
+          <div class="rounded-xl bg-black/30 border border-white/10 p-4 space-y-3">
+            <div class="text-sm font-black text-amber-300">Yeni Oda Kur</div>
+            <div class="flex gap-1.5">
+              <button data-budget="80" class="budget-btn flex-1 py-1.5 rounded-lg border border-white/15 bg-white/5 text-xs font-bold">80M</button>
+              <button data-budget="100" class="budget-btn flex-1 py-1.5 rounded-lg border-2 border-amber-400 bg-amber-400/20 text-xs font-bold text-amber-200">100M</button>
+              <button data-budget="120" class="budget-btn flex-1 py-1.5 rounded-lg border border-white/15 bg-white/5 text-xs font-bold">120M</button>
+            </div>
+            <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <input id="chk-ai" type="checkbox" checked class="rounded" />
+              Eksik koltukları AI ile doldur
+            </label>
+            <button id="btn-create-room" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm transition">
+              Oda Kur
+            </button>
+          </div>
+
+          <!-- Join Room -->
+          <div class="rounded-xl bg-black/30 border border-white/10 p-4 space-y-3 flex flex-col justify-between">
+            <div class="space-y-2.5">
+              <div class="text-sm font-black text-emerald-300">Odaya Katıl</div>
+              <input id="inp-code" type="text" maxlength="6" inputmode="numeric" placeholder="6 Haneli Kod" class="w-full px-3 py-2 rounded-lg bg-white/10 border border-white/15 text-sm font-extrabold tracking-widest text-center text-white focus:outline-none focus:border-emerald-400" />
+            </div>
+            <button id="btn-join-room" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm transition">
+              Katıl
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN 2: WAITING LOBBY -->
+    <section id="screen-waiting" class="hidden space-y-5">
+      <div class="rounded-2xl bg-slate-900/90 border border-emerald-500/30 p-6 text-center space-y-4">
+        <div class="text-xs font-bold uppercase text-emerald-300">Oda Kodu (Arkadaşlarına Gönder)</div>
+        <div id="wait-code" class="text-4xl font-black tracking-[0.25em] text-amber-300">000000</div>
+        <button id="btn-copy-code" class="px-4 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-bold">Kodu Kopyala</button>
+        <div class="text-left pt-2">
+          <div class="text-xs font-bold text-slate-400 mb-2">Bağlanan Menajerler:</div>
+          <div id="wait-players" class="space-y-1.5"></div>
+        </div>
+        <button id="btn-start-match" class="hidden w-full py-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-base transition">
+          🔨 Açık Artırmayı Başlat
+        </button>
+        <p id="wait-host-msg" class="text-xs text-slate-400">Oda kurucusunun oyunu başlatması bekleniyor...</p>
+      </div>
+    </section>
+
+    <!-- SCREEN 3: AUCTION -->
+    <section id="screen-auction" class="hidden space-y-4">
+      <div class="grid grid-cols-4 gap-2">
+        <div class="rounded-xl bg-white/5 border border-white/10 p-2.5 text-center">
+          <div class="text-[10px] text-slate-400 uppercase">Tur</div>
+          <div id="hud-round" class="text-sm font-extrabold text-white">1/48</div>
+        </div>
+        <div class="rounded-xl bg-white/5 border border-white/10 p-2.5 text-center">
+          <div class="text-[10px] text-slate-400 uppercase">Bütçe</div>
+          <div id="hud-budget" class="text-sm font-extrabold text-amber-400">100M €</div>
+        </div>
+        <div class="rounded-xl bg-white/5 border border-white/10 p-2.5 text-center">
+          <div class="text-[10px] text-slate-400 uppercase">Scout</div>
+          <div id="hud-scout" class="text-sm font-extrabold text-emerald-400">3 Hak</div>
+        </div>
+        <div class="rounded-xl bg-white/5 border border-white/10 p-2.5 text-center">
+          <div class="text-[10px] text-slate-400 uppercase">Durum</div>
+          <div id="hud-status" class="text-sm font-extrabold text-sky-300">0/2</div>
+        </div>
+      </div>
+
+      <!-- 3D Flip Card -->
+      <div class="perspective-1200">
+        <div id="flip-card-inner" class="flip-inner min-h-[300px]">
+          <div class="flip-face rounded-2xl bg-gradient-to-br from-[#102A23] to-[#1B4332] border-2 border-amber-400/70 p-5 shadow-2xl">
+            <div class="flex items-center justify-between mb-3">
+              <span id="card-pos-badge" class="px-3 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-xs">ST</span>
+              <span class="text-amber-300 font-black text-base">OVR: ??</span>
+            </div>
+            <h3 class="text-xl font-black text-white mb-1">GİZEMLİ OYUNCU</h3>
+            <p id="card-phys" class="text-xs text-slate-300 mb-4">Boy: 185 cm • Ayak: Sağ</p>
+            <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-300 mb-2">Görünür İstatistikler</div>
+            <div id="card-stats-list" class="space-y-2.5"></div>
+            <div id="card-hints-list" class="flex flex-wrap gap-1.5 mt-4"></div>
+          </div>
+
+          <div class="flip-face flip-back rounded-2xl bg-gradient-to-br from-[#2D1E07] to-[#5C4312] border-2 border-amber-300 p-5 shadow-2xl flex flex-col justify-between">
+            <div>
+              <div class="flex items-center gap-3.5 mb-4">
+                <div id="rev-ovr" class="w-14 h-14 rounded-full bg-amber-300 text-slate-950 flex items-center justify-center text-2xl font-black shrink-0">85</div>
+                <div>
+                  <h3 id="rev-name" class="text-xl font-black text-white leading-tight">Oyuncu</h3>
+                  <p id="rev-meta" class="text-xs text-amber-100/80 mt-0.5">Kulüp • Ülke</p>
+                </div>
+              </div>
+              <div class="rounded-xl bg-black/35 border border-white/10 p-3.5 mb-3">
+                <div id="rev-winner" class="text-sm font-extrabold text-amber-300 mb-1"></div>
+                <div id="rev-roi" class="text-xs text-slate-200"></div>
+              </div>
+            </div>
+            <div>
+              <div class="text-[11px] text-amber-100/70 font-semibold mb-1.5">Tüm Teklifler:</div>
+              <div id="rev-bids" class="grid grid-cols-2 gap-1.5 text-xs"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Controls -->
+      <div id="controls-pre-bid" class="space-y-4">
+        <div>
+          <div class="text-xs font-bold text-slate-300 mb-1.5">Özel Scout İpuçları (Sadece Senin Ekranında Açılır)</div>
+          <div class="flex flex-wrap gap-2">
+            <button data-hint="weakFoot" class="hint-btn px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold">👁️ Zayıf Ayak &amp; Beceri</button>
+            <button data-hint="mentality" class="hint-btn px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold">👁️ Dayanıklılık &amp; Soğukkanlılık</button>
+            <button data-hint="band" class="hint-btn px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold">👁️ Reyting Bandı</button>
+          </div>
+        </div>
+
+        <div id="bid-box" class="rounded-2xl bg-white/5 border border-white/10 p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-base font-extrabold text-white">Teklifin: <span id="bid-amount-label" class="text-amber-400">1M €</span></span>
+            <span id="bid-max-label" class="text-xs text-slate-400">Üst Sınır: 90M €</span>
+          </div>
+          <input id="bid-slider" type="range" min="1" max="90" value="1" class="w-full cursor-pointer" />
+        </div>
+
+        <div id="bid-blocked-msg" class="hidden rounded-xl bg-orange-500/15 border border-orange-400/30 p-3 text-xs text-orange-200 font-medium"></div>
+
+        <div id="bid-actions" class="grid grid-cols-3 gap-2.5">
+          <button id="btn-pass" class="py-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-sm font-bold">Pas Geç</button>
+          <button id="btn-bid" class="col-span-2 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-black shadow-lg">🔨 1M € Teklif Ver</button>
+        </div>
+
+        <div id="waiting-others-msg" class="hidden rounded-xl bg-emerald-500/15 border border-emerald-400/30 p-3 text-center text-xs font-bold text-emerald-200">
+          Teklifin gönderildi! Diğer oyuncuların teklif vermesi bekleniyor...
+        </div>
+      </div>
+
+      <div id="controls-post-bid" class="hidden">
+        <button id="btn-next-round" class="hidden w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-base shadow-lg">
+          Sonraki Oyuncuya Geç →
+        </button>
+        <p id="wait-next-msg" class="text-center text-xs text-slate-400 py-2">Oda kurucusunun sonraki tura geçmesi bekleniyor...</p>
+      </div>
+
+      <!-- LIVE PURCHASED PLAYERS -->
+      <div class="rounded-2xl bg-white/5 border border-white/10 p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-extrabold text-emerald-300 uppercase tracking-wide">Alınan Oyuncular</h3>
+          <span id="live-squad-avg" class="text-xs text-slate-300 font-semibold">Ort. OVR: -</span>
+        </div>
+        <div id="live-manager-tabs" class="flex flex-wrap gap-1.5"></div>
+        <div id="live-pos-summary" class="flex flex-wrap gap-1.5"></div>
+        <div id="live-squad-list" class="space-y-1.5 max-h-60 overflow-y-auto pr-1"></div>
+      </div>
+    </section>
+
+    <!-- SCREEN 4: SEASON RESULTS -->
+    <section id="screen-season" class="hidden space-y-5">
+      <div class="rounded-2xl bg-gradient-to-br from-emerald-900/70 to-slate-900 border border-emerald-400/40 p-5 shadow-xl">
+        <div class="flex items-center gap-3 mb-2">
+          <span class="text-3xl">🏆</span>
+          <div>
+            <div class="text-xs font-bold uppercase text-emerald-300">Sezon Tamamlandı</div>
+            <h2 id="res-champion" class="text-xl font-black text-white"></h2>
+          </div>
+        </div>
+        <p id="res-moneyball" class="text-xs sm:text-sm text-amber-200 font-semibold"></p>
+      </div>
+
+      <div class="rounded-2xl bg-white/5 border border-white/10 overflow-hidden">
+        <div class="px-4 py-3 border-b border-white/10 font-bold text-sm">Puan Durumu</div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs sm:text-sm">
+            <thead class="bg-white/5 text-slate-300">
+              <tr>
+                <th class="py-2.5 px-3">Menajer</th>
+                <th class="py-2.5 px-2 text-right">P</th>
+                <th class="py-2.5 px-2 text-right">AV</th>
+                <th class="py-2.5 px-2 text-right">OVR</th>
+                <th class="py-2.5 px-3 text-right">ROI</th>
+              </tr>
+            </thead>
+            <tbody id="standings-body" class="divide-y divide-white/10"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="rounded-2xl bg-white/5 border border-white/10 p-4 space-y-3">
+        <div class="font-bold text-sm text-emerald-300">Tüm Kadrolar (Alınan Oyuncular)</div>
+        <div id="season-manager-tabs" class="flex flex-wrap gap-1.5"></div>
+        <div id="season-squad-list" class="space-y-1.5 max-h-64 overflow-y-auto pr-1"></div>
+      </div>
+
+      <div class="rounded-2xl bg-white/5 border border-white/10 p-4">
+        <div class="font-bold text-sm mb-2.5">Maç Sonuçları</div>
+        <div id="matches-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"></div>
+      </div>
+
+      <button id="btn-home" class="w-full py-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-base">
+        🔄 Ana Menüye Dön
+      </button>
+    </section>
+  </div>
+
+  <script>
+    const socket = io();
+    const REQUIRED_SLOTS = { GK: 1, DEF: 4, MID: 3, FWD: 3 };
+    const GROUP_LABELS = { GK: 'Kaleci', DEF: 'Defans', MID: 'Orta Saha', FWD: 'Forvet' };
+    const STAT_LABELS = {
+      pac: 'Hız (PAC)', sho: 'Şut (SHO)', pas: 'Pas (PAS)',
+      dri: 'Dribling (DRI)', def: 'Savunma (DEF)', phy: 'Fizik (PHY)',
+      stamina: 'Dayanıklılık', composure: 'Soğukkanlılık', reactions: 'Reaksiyon',
+      finishing: 'Bitiricilik', vision: 'Vizyon', interceptions: 'Top Kesme',
+      diving: 'Uçma (DIV)', handling: 'Elle Kontrol', kicking: 'Degaj',
+      positioning: 'Pozisyon Alma', reflexes: 'Refleks'
+    };
+
+    let selectedBudget = 100;
+    let myId = null;
+    let isHost = false;
+    let roomCode = null;
+    let currentManagers = [];
+    let inspectedIdx = 0;
+    let myHints = [];
+    let hasSubmittedBid = false;
+
+    function showScreen(id) {
+      ['screen-home', 'screen-waiting', 'screen-auction', 'screen-season'].forEach(s => {
+        document.getElementById(s).classList.toggle('hidden', s !== id);
+      });
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast-err');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 4000);
+    }
+
+    // Lobby controls
+    document.querySelectorAll('.budget-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedBudget = Number(btn.dataset.budget);
+        document.querySelectorAll('.budget-btn').forEach(b => {
+          const active = Number(b.dataset.budget) === selectedBudget;
+          b.className = active
+            ? 'budget-btn flex-1 py-1.5 rounded-lg border-2 border-amber-400 bg-amber-400/20 text-xs font-bold text-amber-200'
+            : 'budget-btn flex-1 py-1.5 rounded-lg border border-white/15 bg-white/5 text-xs font-bold';
+        });
+      });
+    });
+
+    document.getElementById('btn-create-room').addEventListener('click', () => {
+      const playerName = document.getElementById('inp-name').value;
+      const fillWithAi = document.getElementById('chk-ai').checked;
+      socket.emit('create_room', { playerName, startingBudget: selectedBudget, fillWithAi });
+    });
+
+    document.getElementById('btn-join-room').addEventListener('click', () => {
+      const playerName = document.getElementById('inp-name').value;
+      const code = document.getElementById('inp-code').value;
+      socket.emit('join_room', { code, playerName });
+    });
+
+    document.getElementById('btn-copy-code').addEventListener('click', () => {
+      if (navigator.clipboard && roomCode) {
+        navigator.clipboard.writeText(roomCode).catch(() => {});
+      }
+      document.getElementById('btn-copy-code').textContent = 'Kopyalandı!';
+      setTimeout(() => { document.getElementById('btn-copy-code').textContent = 'Kodu Kopyala'; }, 1500);
+    });
+
+    document.getElementById('btn-start-match').addEventListener('click', () => {
+      socket.emit('start_game');
+    });
+
+    document.querySelectorAll('.hint-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        socket.emit('use_hint', { hintType: btn.dataset.hint });
+      });
+    });
+
+    document.getElementById('bid-slider').addEventListener('input', e => {
+      const v = e.target.value;
+      document.getElementById('bid-amount-label').textContent = `${v}M €`;
+      document.getElementById('btn-bid').textContent = `🔨 ${v}M € Teklif Ver`;
+    });
+
+    function sendBid(val) {
+      if (hasSubmittedBid) return;
+      hasSubmittedBid = true;
+      document.getElementById('bid-actions').classList.add('hidden');
+      document.getElementById('waiting-others-msg').classList.remove('hidden');
+      socket.emit('submit_bid', { amount: val });
+    }
+
+    document.getElementById('btn-pass').addEventListener('click', () => sendBid(0));
+    document.getElementById('btn-bid').addEventListener('click', () => {
+      const me = currentManagers.find(m => m.id === myId);
+      const val = (me && me.maxSafeBid > 0) ? Number(document.getElementById('bid-slider').value) : 0;
+      sendBid(val);
+    });
+
+    document.getElementById('btn-next-round').addEventListener('click', () => {
+      socket.emit('next_round');
+    });
+
+    document.getElementById('btn-home').addEventListener('click', () => {
+      window.location.reload();
+    });
+
+    // Socket events
+    socket.on('error_msg', showToast);
+
+    socket.on('room_joined', data => {
+      roomCode = data.code;
+      myId = data.playerId;
+      isHost = data.isHost;
+      document.getElementById('hdr-room-badge').textContent = `Oda: ${roomCode}`;
+      document.getElementById('hdr-room-badge').classList.remove('hidden');
+      document.getElementById('wait-code').textContent = roomCode;
+      showScreen('screen-waiting');
+    });
+
+    socket.on('lobby_update', data => {
+      isHost = data.hostId === myId;
+      document.getElementById('btn-start-match').classList.toggle('hidden', !isHost);
+      document.getElementById('wait-host-msg').classList.toggle('hidden', isHost);
+      document.getElementById('wait-players').innerHTML = data.players.map(p => `
+        <div class="px-3 py-2 rounded-lg bg-white/5 border border-white/10 flex justify-between text-xs font-bold">
+          <span>${p.name} ${p.id === myId ? '(Sen)' : ''}</span>
+          <span class="text-amber-300">${p.isHost ? 'Kurucu' : 'Hazır'}</span>
+        </div>
+      `).join('');
+    });
+
+    socket.on('host_changed', ({ hostId }) => {
+      isHost = hostId === myId;
+    });
+
+    socket.on('round_started', data => {
+      currentManagers = data.managers;
+      myHints = [];
+      hasSubmittedBid = false;
+      const me = currentManagers.find(m => m.id === myId);
+
+      document.getElementById('flip-card-inner').classList.remove('is-flipped');
+      document.getElementById('controls-pre-bid').classList.remove('hidden');
+      document.getElementById('controls-post-bid').classList.add('hidden');
+      document.getElementById('bid-actions').classList.remove('hidden');
+      document.getElementById('waiting-others-msg').classList.add('hidden');
+
+      document.getElementById('hud-round').textContent = `${data.round}/${data.totalRounds}`;
+      document.getElementById('hud-budget').textContent = `${me.budget}M €`;
+      document.getElementById('hud-scout').textContent = `${me.scoutPoints} Hak`;
+      document.getElementById('hud-status').textContent = `${data.submittedCount}/${data.humanCount}`;
+
+      const card = data.card;
+      document.getElementById('card-pos-badge').textContent = `${card.pos} (${GROUP_LABELS[card.group]})`;
+      document.getElementById('card-phys').textContent = `Boy: ${card.height} cm • Ayak: ${card.foot === 'Left' ? 'Sol' : 'Sağ'}`;
+      document.getElementById('card-hints-list').innerHTML = '';
+
+      document.getElementById('card-stats-list').innerHTML = Object.entries(card.visibleStats).map(([k, val]) => {
+        const color = val >= 80 ? 'bg-emerald-400' : (val >= 68 ? 'bg-amber-400' : 'bg-orange-400');
+        return `
+          <div class="flex items-center gap-2.5 text-xs">
+            <span class="w-32 text-slate-200 font-medium truncate">${STAT_LABELS[k] || k}</span>
+            <div class="flex-1 h-2.5 bg-white/10 rounded-full overflow-hidden">
+              <div class="h-full ${color} rounded-full" style="width:${val}%"></div>
+            </div>
+            <span class="w-7 text-right font-bold text-white">${val}</span>
+          </div>
+        `;
+      }).join('');
+
+      document.querySelectorAll('.hint-btn').forEach(btn => {
+        btn.disabled = me.scoutPoints <= 0;
+        btn.classList.toggle('opacity-40', me.scoutPoints <= 0);
+      });
+
+      const posCount = me.squad.filter(s => s.group === card.group).length;
+      const needsPos = posCount < REQUIRED_SLOTS[card.group];
+      const canBid = needsPos && me.maxSafeBid > 0;
+      const slider = document.getElementById('bid-slider');
+
+      if (canBid) {
+        document.getElementById('bid-box').classList.remove('hidden');
+        document.getElementById('bid-blocked-msg').classList.add('hidden');
+        slider.min = 1;
+        slider.max = me.maxSafeBid;
+        slider.value = 1;
+        document.getElementById('bid-max-label').textContent = `Üst Sınır: ${me.maxSafeBid}M €`;
+        document.getElementById('bid-amount-label').textContent = '1M €';
+        document.getElementById('btn-bid').textContent = '🔨 1M € Teklif Ver';
+      } else {
+        document.getElementById('bid-box').classList.add('hidden');
+        document.getElementById('bid-blocked-msg').classList.remove('hidden');
+        document.getElementById('bid-blocked-msg').textContent = needsPos
+          ? 'Bütçe sınırın nedeniyle bu tura teklif veremiyorsun.'
+          : `${GROUP_LABELS[card.group]} pozisyonun dolu (${posCount}/${REQUIRED_SLOTS[card.group]}).`;
+        document.getElementById('btn-bid').textContent = 'Turu İlerle';
+      }
+
+      renderLiveSquad();
+      showScreen('screen-auction');
+    });
+
+    socket.on('hint_unlocked', data => {
+      myHints.push(data.text);
+      document.getElementById('hud-scout').textContent = `${data.scoutPoints} Hak`;
+      document.getElementById('card-hints-list').innerHTML = myHints.map(t =>
+        `<span class="px-2.5 py-1 rounded-full bg-black/40 border border-emerald-400/50 text-[11px] font-semibold text-emerald-200">${t}</span>`
+      ).join('');
+      document.querySelectorAll('.hint-btn').forEach(btn => {
+        if (btn.dataset.hint === data.hintType || data.scoutPoints <= 0) {
+          btn.disabled = true;
+          btn.classList.add('opacity-40');
+        }
+      });
+    });
+
+    socket.on('bid_progress', data => {
+      document.getElementById('hud-status').textContent = `${data.submittedCount}/${data.humanCount}`;
+    });
+
+    socket.on('round_resolved', data => {
+      currentManagers = data.managers;
+      const p = data.revealedPlayer;
+      document.getElementById('rev-ovr').textContent = p.rating;
+      document.getElementById('rev-name').textContent = p.name;
+      document.getElementById('rev-meta').textContent = `${p.club} • ${p.nation} • ${p.pos}`;
+      document.getElementById('rev-winner').textContent = data.winnerName
+        ? `Kazanan: ${data.winnerName} (${data.winningBid}M €)`
+        : 'Teklif Gelmedi — Oyuncu Serbest Kaldı';
+      document.getElementById('rev-roi').textContent = data.winnerName
+        ? `Adil Değer: ${p.fairValue}M € • Moneyball Farkı: ${data.roiDiff >= 0 ? '+' + data.roiDiff : data.roiDiff}M €`
+        : `Adil Değer: ${p.fairValue}M €`;
+      document.getElementById('rev-bids').innerHTML = data.bids.map(b => `
+        <div class="px-2.5 py-1.5 rounded-lg bg-black/30 flex justify-between">
+          <span class="text-slate-300 truncate">${b.name.split(' ')[0]}</span>
+          <span class="font-bold text-white">${b.bid}M €</span>
+        </div>
+      `).join('');
+
+      document.getElementById('flip-card-inner').classList.add('is-flipped');
+      document.getElementById('controls-pre-bid').classList.add('hidden');
+      document.getElementById('controls-post-bid').classList.remove('hidden');
+      document.getElementById('btn-next-round').classList.toggle('hidden', !isHost);
+      document.getElementById('wait-next-msg').classList.toggle('hidden', isHost);
+
+      if (data.winnerId) {
+        const wIdx = currentManagers.findIndex(m => m.id === data.winnerId);
+        if (wIdx >= 0) inspectedIdx = wIdx;
+      }
+      renderLiveSquad();
+    });
+
+    socket.on('season_finished', data => {
+      currentManagers = data.managers;
+      document.getElementById('res-champion').textContent = `Lig Şampiyonu: ${data.championName}`;
+      const r = data.moneyballWinnerROI;
+      document.getElementById('res-moneyball').textContent = `Moneyball Verimlilik Ödülü: ${data.moneyballWinnerName} (${r >= 0 ? '+' + r : r}M €)`;
+
+      document.getElementById('standings-body').innerHTML = data.standings.map(s => `
+        <tr class="${s.id === myId ? 'bg-emerald-500/15 font-bold' : ''}">
+          <td class="py-2.5 px-3">${s.name}</td>
+          <td class="py-2.5 px-2 text-right font-bold">${s.points}</td>
+          <td class="py-2.5 px-2 text-right">${s.gd >= 0 ? '+' + s.gd : s.gd}</td>
+          <td class="py-2.5 px-2 text-right">${s.avgRating}</td>
+          <td class="py-2.5 px-3 text-right ${s.roi >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${s.roi >= 0 ? '+' + s.roi : s.roi}M</td>
+        </tr>
+      `).join('');
+
+      document.getElementById('matches-list').innerHTML = data.matches.map(m => `
+        <div class="px-3 py-2 rounded-lg bg-black/25 border border-white/5 flex justify-between">
+          <span class="truncate">${m.h}</span>
+          <span class="font-black text-amber-300 px-2">${m.hg} - ${m.ag}</span>
+          <span class="truncate text-right">${m.a}</span>
+        </div>
+      `).join('');
+
+      renderSeasonSquadTabs(0);
+      showScreen('screen-season');
+    });
+
+    function renderSquadRows(m) {
+      if (!m.squad.length) return '<p class="text-xs text-slate-400 py-3 text-center">Henüz oyuncu alınmadı.</p>';
+      return m.squad.map(s => {
+        const diffText = s.pricePaid === 0 ? 'Akademi' : (s.roi >= 0 ? `+${s.roi}M` : `${s.roi}M`);
+        const diffColor = s.pricePaid === 0 ? 'text-slate-400' : (s.roi >= 0 ? 'text-emerald-400' : 'text-rose-400');
+        return `
+          <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-black/30 border border-white/10">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-7 h-7 rounded-full bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-center shrink-0">${s.rating}</span>
+              <div class="min-w-0">
+                <div class="text-xs sm:text-sm font-bold text-white truncate">${s.name}</div>
+                <div class="text-[11px] text-slate-400 truncate">${s.pos} (${GROUP_LABELS[s.group]}) • ${s.club}</div>
+              </div>
+            </div>
+            <div class="text-right shrink-0 ml-2">
+              <div class="text-xs font-black text-amber-300">${s.pricePaid}M €</div>
+              <div class="text-[10px] font-bold ${diffColor}">${diffText}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderLiveSquad() {
+      if (inspectedIdx >= currentManagers.length) inspectedIdx = 0;
+      const m = currentManagers[inspectedIdx];
+      document.getElementById('live-squad-avg').textContent = `Ort. OVR: ${m.squad.length ? m.avgRating : '-'} • Bütçe: ${m.budget}M €`;
+
+      const tabs = document.getElementById('live-manager-tabs');
+      tabs.innerHTML = currentManagers.map((mgr, idx) => `
+        <button data-idx="${idx}" class="live-tab px-2.5 py-1 rounded-lg text-xs font-bold ${
+          idx === inspectedIdx ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-slate-300'
+        }">${mgr.name.split(' ')[0]} (${mgr.squad.length}/11)</button>
+      `).join('');
+      tabs.querySelectorAll('.live-tab').forEach(b => {
+        b.addEventListener('click', () => {
+          inspectedIdx = Number(b.dataset.idx);
+          renderLiveSquad();
+        });
+      });
+
+      document.getElementById('live-pos-summary').innerHTML = Object.entries(REQUIRED_SLOTS).map(([grp, req]) => {
+        const have = m.squad.filter(s => s.group === grp).length;
+        const done = have >= req;
+        return `<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold ${done ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' : 'bg-white/5 text-slate-300'}">${GROUP_LABELS[grp]}: ${have}/${req}</span>`;
+      }).join('');
+
+      document.getElementById('live-squad-list').innerHTML = renderSquadRows(m);
+    }
+
+    function renderSeasonSquadTabs(idx) {
+      const tabs = document.getElementById('season-manager-tabs');
+      tabs.innerHTML = currentManagers.map((mgr, i) => `
+        <button data-idx="${i}" class="s-tab px-3 py-1 rounded-lg text-xs font-bold ${
+          i === idx ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-slate-300'
+        }">${mgr.name}</button>
+      `).join('');
+      tabs.querySelectorAll('.s-tab').forEach(b => {
+        b.addEventListener('click', () => renderSeasonSquadTabs(Number(b.dataset.idx)));
+      });
+      document.getElementById('season-squad-list').innerHTML = renderSquadRows(currentManagers[idx]);
+    }
+  </script>
+</body>
+</html>
